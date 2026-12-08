@@ -284,6 +284,18 @@ fn is_allowed_route(method: &Method, path: &str) -> bool {
             uid.parse::<u32>().is_ok_and(|id| id > 0)
         }
         (&Method::GET, ["remoulding", "traits-catalog"]) => true,
+        // Weapon & attachments editor: list weapons/mods, save weapon stats, save attachment affixes/calibration/set effect.
+        (&Method::GET, ["accounts", uid, "weapon-mods"]) => {
+            uid.parse::<u32>().is_ok_and(|id| id > 0)
+        }
+        (&Method::POST, ["accounts", uid, "weapon-mods", mod_uid]) => {
+            uid.parse::<u32>().is_ok_and(|id| id > 0)
+                && mod_uid.parse::<u64>().is_ok_and(|m| m > 0)
+        }
+        (&Method::POST, ["accounts", uid, "weapons", weapon_id, "stats"]) => {
+            uid.parse::<u32>().is_ok_and(|id| id > 0)
+                && weapon_id.parse::<u32>().is_ok_and(|w| w > 0)
+        }
         _ => false,
     }
 }
@@ -376,6 +388,11 @@ mod tests {
         assert!(is_allowed_route(&Method::GET, "accounts/123/remoulding/plugins"));
         assert!(is_allowed_route(&Method::POST, "accounts/123/remoulding/traits"));
         assert!(is_allowed_route(&Method::GET, "remoulding/traits-catalog"));
+        assert!(is_allowed_route(&Method::GET, "accounts/123/weapon-mods"));
+        assert!(is_allowed_route(&Method::POST, "accounts/123/weapon-mods/456"));
+        assert!(is_allowed_route(&Method::POST, "accounts/123/weapons/789/stats"));
+        assert!(!is_allowed_route(&Method::POST, "accounts/123/weapon-mods/0"));
+        assert!(!is_allowed_route(&Method::POST, "accounts/123/weapons/0/stats"));
         assert!(!is_allowed_route(&Method::POST, "accounts/abc/remoulding/traits"));
         assert!(!is_allowed_route(&Method::POST, "accounts/123/remoulding/characters"));
         assert!(is_allowed_route(&Method::POST, "commands"));

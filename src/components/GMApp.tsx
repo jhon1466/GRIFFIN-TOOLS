@@ -30,6 +30,55 @@ type CatalogEntry = { id: number; gunId?: number; weaponId?: number; default?: b
 type TraitPlugin = { pluginId: number; stcId: number; row: number | null; type: number; rank: number; gunId: number; locked: boolean; entries: number[]; traits: { id: number; level: number; type: number }[] };
 type TraitEntry = { id: number; name: string; type: number; group: number; level: number; value: number; };
 type SlotData = { slot: number; coreId: number | null; stcId?: number | null; type?: number | null; pluginId: string | null; editable: boolean; traits: { id: number; level: number; name?: string }[] };
+type WeaponModAffixOption = { property: number; kind: number; min: number; max: number; step: number; tiers: number[] };
+type WeaponModAffixSlot = { slot: number; enabled: boolean; property: number; value: number; kind: number; calibrationPermille: number; options: WeaponModAffixOption[] };
+type WeaponModDataItem = { modId: number; modUid: string; weaponModId: number; rank: number; level: number; locked: boolean; powerId: number; effectId: number; availablePowers: number[]; affixes: WeaponModAffixSlot[] };
+type WeaponSlotItem = { slot: number; mod: WeaponModDataItem | null };
+type AccountWeaponModsItem = { weaponInstanceId: number; weaponId: number; level: number; breakTimes: number; gunId: number; hasAttachments: boolean; slots: WeaponSlotItem[] };
+type AffixDraft = { slot: number; enabled: boolean; property: number; value: number; kind: number; calibrationPermille: number; options: WeaponModAffixOption[] };
+
+const DEVELOP_PROPERTY_NAMES: Record<number, string> = {
+  1: 'Attack (ATK)',
+  2: 'Life (HP)',
+  3: 'Defense (DEF)',
+  4: 'Defense (DEF)',
+  5: 'Attack %',
+  6: 'Defense %',
+  9: 'Crit Rate / Riot %',
+  10: 'Crit DMG / Assault %',
+  29: 'Attack Boost %',
+  30: 'Health Boost %',
+  31: 'Defense Boost %',
+  32: 'Crit Rate Boost %',
+  33: 'Defense Boost %',
+};
+
+const MOD_POWER_NAMES: Record<number, string> = {
+  17: 'Ultimate Pursuit',
+  18: 'Double Strategy',
+  19: 'Phase Strike',
+  20: 'Phase Resonance',
+  21: 'Emergency Repair',
+  22: 'Allay Support',
+  23: 'Physical Boost',
+  24: 'Burn Boost',
+  25: 'Freeze Boost',
+  26: 'Corrosion Boost',
+  27: 'Electric Boost',
+  28: 'Hydro Boost',
+  29: 'Tactical Calculus',
+  30: 'Shielded Recovery',
+  31: 'Close Assault',
+  32: 'Summon Boost',
+};
+
+const PERCENT_PROPERTIES = new Set([5, 6, 9, 10, 29, 30, 31, 32, 33]);
+const propertyLabel = (prop: number) => DEVELOP_PROPERTY_NAMES[prop] ?? `Stat #${prop}`;
+const isPercentProperty = (prop: number, kind?: number) => kind === 2 || PERCENT_PROPERTIES.has(prop);
+const formatAffixValue = (val: number, prop: number, kind?: number) =>
+  isPercentProperty(prop, kind) ? `${(val / 10).toFixed(1)}%` : String(val);
+const effectiveAffixValue = (val: number, permille: number) => Math.ceil((val * (1000 + permille)) / 1000);
+const powerLabel = (id: number) => MOD_POWER_NAMES[id] ? `${MOD_POWER_NAMES[id]} (#${id})` : `Set Effect #${id}`;
 
 const routeDefs: { id: Tab; key: keyof typeof copy.es; icon: typeof LayoutDashboard }[] = [
   { id: 'server', key: 'navServer', icon: Server },
@@ -87,6 +136,18 @@ export default function GMApp() {
   const [slotsLoading, setSlotsLoading] = createSignal(false);
   const [slotsData, setSlotsData] = createSignal<SlotData[]>([]);
   const [slotsCatalog, setSlotsCatalog] = createSignal<TraitEntry[]>([]);
+  const [wmUid, setWmUid] = createSignal('');
+  const [wmLoading, setWmLoading] = createSignal(false);
+  const [wmSavingWeapon, setWmSavingWeapon] = createSignal(false);
+  const [wmSavingMod, setWmSavingMod] = createSignal(false);
+  const [wmWeapons, setWmWeapons] = createSignal<AccountWeaponModsItem[]>([]);
+  const [wmSearch, setWmSearch] = createSignal('');
+  const [wmSelectedWeaponId, setWmSelectedWeaponId] = createSignal(0);
+  const [wmWeaponLevel, setWmWeaponLevel] = createSignal('1');
+  const [wmWeaponBreak, setWmWeaponBreak] = createSignal('1');
+  const [wmSelectedSlot, setWmSelectedSlot] = createSignal(1);
+  const [wmDraftAffixes, setWmDraftAffixes] = createSignal<AffixDraft[]>([]);
+  const [wmDraftPowerId, setWmDraftPowerId] = createSignal(0);
   const [eventQuery, setEventQuery] = createSignal('');
   const [eventOnlyOpen, setEventOnlyOpen] = createSignal(false);
   const [eventDays, setEventDays] = createSignal('14');
@@ -463,6 +524,142 @@ export default function GMApp() {
     } catch (e) { notify(errorMessage(e), true); }
   }
 
+  const wmWeaponEntry = (weaponId: number) => localCatalog().weapons.find((w) => w.id === weaponId);
+  const wmDollEntry = (gunId: number) => (gunId > 0 ? localCatalog().characters.find((c) => c.id === gunId) : undefined);
+
+  const wmWeaponDisplayLabel = (w: AccountWeaponModsItem) => {
+    const we = wmWeaponEntry(w.weaponId);
+    const de = wmDollEntry(w.gunId);
+    const wName = we ? itemWeaponName(we, language()) : `Weapon #${w.weaponId}`;
+    const dName = de ? catalogName(de, language()) : w.gunId > 0 ? `Doll #${w.gunId}` : '';
+    const vTier = Math.min(6, Math.max(1, w.breakTimes || 1));
+    const attachedCount = w.slots.filter((s) => s.mod !== null).length;
+    return `${wName} (#${w.weaponInstanceId}) · Lv.${w.level} V${vTier}${dName ? ` · ${dName}` : ''} · ${attachedCount}/4`;
+  };
+
+  const filteredWmWeapons = createMemo(() => {
+    const q = normalizeCatalogQuery(wmSearch());
+    if (!q) return wmWeapons();
+    return wmWeapons().filter((w) => {
+      const we = wmWeaponEntry(w.weaponId);
+      const de = wmDollEntry(w.gunId);
+      const text = [
+        String(w.weaponInstanceId),
+        String(w.weaponId),
+        String(w.gunId),
+        we ? catalogSearchText(we) : '',
+        de ? catalogSearchText(de) : '',
+      ].join(' ');
+      return normalizeCatalogQuery(text).includes(q);
+    });
+  });
+
+  const selectedWmWeapon = createMemo(() => wmWeapons().find((w) => w.weaponInstanceId === wmSelectedWeaponId()));
+  const selectedWmSlot = createMemo(() => selectedWmWeapon()?.slots.find((s) => s.slot === wmSelectedSlot()));
+  const selectedWmMod = createMemo(() => selectedWmSlot()?.mod ?? null);
+
+  function syncDraftForMod(mod: WeaponModDataItem | null) {
+    if (!mod) {
+      setWmDraftAffixes([]);
+      setWmDraftPowerId(0);
+      return;
+    }
+    setWmDraftAffixes(mod.affixes.map((a) => ({ ...a, options: a.options })));
+    setWmDraftPowerId(mod.powerId || 0);
+  }
+
+  function selectWmWeapon(weapon: AccountWeaponModsItem | undefined, preferredSlot?: number) {
+    if (!weapon) {
+      setWmSelectedWeaponId(0);
+      setWmWeaponLevel('1');
+      setWmWeaponBreak('1');
+      setWmSelectedSlot(1);
+      syncDraftForMod(null);
+      return;
+    }
+    setWmSelectedWeaponId(weapon.weaponInstanceId);
+    setWmWeaponLevel(String(Math.min(60, Math.max(1, weapon.level || 1))));
+    setWmWeaponBreak(String(Math.min(6, Math.max(1, weapon.breakTimes || 1))));
+    const firstEquipped = weapon.slots.find((s) => s.mod !== null)?.slot ?? 1;
+    const slotNum = preferredSlot && preferredSlot >= 1 && preferredSlot <= 4 ? preferredSlot : firstEquipped;
+    setWmSelectedSlot(slotNum);
+    syncDraftForMod(weapon.slots.find((s) => s.slot === slotNum)?.mod ?? null);
+  }
+
+  function selectWmSlot(slotNum: number) {
+    setWmSelectedSlot(slotNum);
+    const mod = selectedWmWeapon()?.slots.find((s) => s.slot === slotNum)?.mod ?? null;
+    syncDraftForMod(mod);
+  }
+
+  async function loadWeaponMods(keepSelection = false) {
+    const uid = Number(wmUid());
+    if (!Number.isInteger(uid) || uid <= 0) return notify(t('uidInvalid'), true);
+    const prevWeaponId = keepSelection ? wmSelectedWeaponId() : 0;
+    const prevSlot = keepSelection ? wmSelectedSlot() : undefined;
+    setWmLoading(true);
+    try {
+      const data = await request<{ uid?: number; weapons?: AccountWeaponModsItem[] }>('GET', `accounts/${uid}/weapon-mods`);
+      const list = Array.isArray(data?.weapons) ? data.weapons : [];
+      setWmWeapons(list);
+      const next = (prevWeaponId ? list.find((w) => w.weaponInstanceId === prevWeaponId) : undefined)
+        ?? list.find((w) => w.hasAttachments)
+        ?? list[0];
+      selectWmWeapon(next, prevSlot);
+      if (!keepSelection) notify(`Loaded ${list.length} weapons (${list.filter((w) => w.hasAttachments).length} with attachments).`);
+    } catch (e) { notify(errorMessage(e), true); }
+    finally { setWmLoading(false); }
+  }
+
+  async function saveWeaponStats() {
+    const uid = Number(wmUid());
+    const weapon = selectedWmWeapon();
+    if (!Number.isInteger(uid) || uid <= 0) return notify(t('uidInvalid'), true);
+    if (!weapon) return notify('Select a weapon first.', true);
+    const level = Number(wmWeaponLevel());
+    const breakTimes = Number(wmWeaponBreak());
+    if (!Number.isInteger(level) || level < 1 || level > 60) return notify('Weapon level must be between 1 and 60.', true);
+    if (!Number.isInteger(breakTimes) || breakTimes < 1 || breakTimes > 6) return notify('Refinement must be V1–V6 (1–6).', true);
+    setWmSavingWeapon(true);
+    try {
+      await request('POST', `accounts/${uid}/weapons/${weapon.weaponInstanceId}/stats`, { level, breakTimes });
+      setLastAction(`Weapon #${weapon.weaponInstanceId} · Lv.${level} V${breakTimes}`);
+      notify(`Saved weapon Lv.${level} · V${breakTimes}.`);
+      await loadWeaponMods(true);
+    } catch (e) { notify(errorMessage(e), true); }
+    finally { setWmSavingWeapon(false); }
+  }
+
+  function updateDraftAffix(index: number, patch: Partial<AffixDraft>) {
+    setWmDraftAffixes((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  }
+
+  function setAllCalibration(permille: number) {
+    setWmDraftAffixes((rows) => rows.map((row) => (row.enabled && row.property > 0 ? { ...row, calibrationPermille: permille } : row)));
+  }
+
+  async function saveSelectedMod() {
+    const uid = Number(wmUid());
+    const mod = selectedWmMod();
+    if (!Number.isInteger(uid) || uid <= 0) return notify(t('uidInvalid'), true);
+    if (!mod) return notify('Select an equipped attachment slot first.', true);
+    setWmSavingMod(true);
+    try {
+      const affixes = wmDraftAffixes().map((a) => ({
+        property: a.enabled ? a.property : 0,
+        value: a.enabled && a.property > 0 ? a.value : 0,
+        calibrationPermille: a.enabled && a.property > 0 ? a.calibrationPermille : 0,
+      }));
+      const payload: { affixes: typeof affixes; powerId?: number } = { affixes };
+      if (mod.availablePowers.length > 0) payload.powerId = wmDraftPowerId();
+      await request('POST', `accounts/${uid}/weapon-mods/${mod.modId}`, payload);
+      setLastAction(`Attachment #${mod.modId} updated`);
+      notify(`Saved attachment #${mod.modId}.`);
+      await loadWeaponMods(true);
+    } catch (e) { notify(errorMessage(e), true); }
+    finally { setWmSavingMod(false); }
+  }
+
   async function executeCommand(event: SubmitEvent) {
     event.preventDefault();
     if (!commandText().trim()) return;
@@ -608,6 +805,194 @@ export default function GMApp() {
                 </div>
                 <button type="button" class="primary-button mt-3 w-full" disabled={!connected() || busy() || slotsLoading()} onClick={() => void applyCharacterTraits()}><Zap size={14}/> {t('slotsApply')}</button>
               </div>
+            </form>
+
+            <form class="surface-card operation-card" onSubmit={(e) => { e.preventDefault(); void loadWeaponMods(false); }}>
+              <OperationHeading icon={Wrench} title="Weapon & attachments editor" subtitle="Edit weapon level, refinement (V1–V6), attachment affixes, calibration & set effect" number="06" tone="amber"/>
+              <div class="flex items-end gap-2">
+                <div class="min-w-0 flex-1">
+                  <Field label={t('accountUid')}><input class="input-field" inputmode="numeric" placeholder="100001" value={wmUid()} onInput={(e) => setWmUid(e.currentTarget.value)}/></Field>
+                </div>
+                <button type="submit" class="primary-button mb-3 shrink-0" disabled={!connected() || busy() || wmLoading()}>{wmLoading() ? <LoaderCircle class="animate-spin" size={14}/> : <RefreshCw size={14}/>} Load attachments</button>
+              </div>
+
+              <Field label="Search weapon / doll">
+                <div class="search-field">
+                  <Search size={14}/>
+                  <input placeholder="Weapon name, Doll name, or ID…" value={wmSearch()} onInput={(e) => setWmSearch(e.currentTarget.value)} disabled={wmWeapons().length === 0}/>
+                </div>
+              </Field>
+
+              <Field label={`Account weapons (${filteredWmWeapons().length}/${wmWeapons().length})`}>
+                <select
+                  class="input-field w-full"
+                  value={wmSelectedWeaponId()}
+                  disabled={filteredWmWeapons().length === 0}
+                  onChange={(e) => {
+                    const id = Number(e.currentTarget.value || '0');
+                    selectWmWeapon(wmWeapons().find((w) => w.weaponInstanceId === id));
+                  }}
+                >
+                  <option value="0">{wmWeapons().length > 0 ? 'Select a weapon…' : 'Load an account first'}</option>
+                  <For each={filteredWmWeapons()}>{(w) => (
+                    <option value={w.weaponInstanceId} selected={w.weaponInstanceId === wmSelectedWeaponId()}>{wmWeaponDisplayLabel(w)}</option>
+                  )}</For>
+                </select>
+              </Field>
+
+              <Show when={selectedWmWeapon()}>{(weapon) => (
+                <>
+                  <div class="mt-2 rounded-lg border border-white/[0.08] bg-[#141719] p-3">
+                    <div class="mb-2 flex items-center justify-between">
+                      <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Weapon Stats</span>
+                      <span class="text-[10px] text-ice-500">Instance #{weapon().weaponInstanceId} · ID #{weapon().weaponId}</span>
+                    </div>
+                    <div class="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+                      <label class="field-label !mb-0">
+                        Weapon Level (1–60)
+                        <input class="input-field" type="number" min="1" max="60" value={wmWeaponLevel()} onInput={(e) => setWmWeaponLevel(e.currentTarget.value)}/>
+                      </label>
+                      <label class="field-label !mb-0">
+                        Refinement / Imprint
+                        <select class="input-field" value={wmWeaponBreak()} onChange={(e) => setWmWeaponBreak(e.currentTarget.value)}>
+                          <option value="1" selected={wmWeaponBreak() === '1'}>V1 (1)</option>
+                          <option value="2" selected={wmWeaponBreak() === '2'}>V2 (2)</option>
+                          <option value="3" selected={wmWeaponBreak() === '3'}>V3 (3)</option>
+                          <option value="4" selected={wmWeaponBreak() === '4'}>V4 (4)</option>
+                          <option value="5" selected={wmWeaponBreak() === '5'}>V5 (5)</option>
+                          <option value="6" selected={wmWeaponBreak() === '6'}>V6 (6)</option>
+                        </select>
+                      </label>
+                      <button type="button" class="primary-button h-[39px]" disabled={!connected() || busy() || wmSavingWeapon()} onClick={() => void saveWeaponStats()}>
+                        {wmSavingWeapon() ? <LoaderCircle class="animate-spin" size={14}/> : <Check size={14}/>} Save Weapon
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="mt-3">
+                    <div class="mb-2 flex items-center justify-between">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-ice-500">Attachment Slots</span>
+                      <Show when={selectedWmMod()}>{(mod) => (
+                        <span class="text-[10px] text-ice-500">Mod #{mod().modId} · Stc #{mod().weaponModId}{mod().rank ? ` · ★${mod().rank}` : ''}</span>
+                      )}</Show>
+                    </div>
+                    <div class="grid grid-cols-4 gap-2">
+                      <For each={weapon().slots}>{(slotItem) => {
+                        const isActive = () => wmSelectedSlot() === slotItem.slot;
+                        return (
+                          <button
+                            type="button"
+                            class={`flex flex-col items-center justify-center rounded-lg border px-2 py-2 text-center transition ${isActive() ? 'border-aqua-400 bg-aqua-400/15 text-white' : slotItem.mod ? 'border-white/10 bg-[#141719] text-ice-300 hover:border-aqua-300/40' : 'border-white/[0.06] bg-[#121517] text-ice-500'}`}
+                            onClick={() => selectWmSlot(slotItem.slot)}
+                          >
+                            <span class="text-[11px] font-bold">Slot {slotItem.slot}</span>
+                            <span class="mt-0.5 text-[9px] opacity-80">{slotItem.mod ? `#${slotItem.mod.weaponModId}` : 'Empty'}</span>
+                          </button>
+                        );
+                      }}</For>
+                    </div>
+                  </div>
+
+                  <Show when={selectedWmMod()} fallback={<div class="empty-log mt-3 min-h-[90px]"><span>No attachment equipped in Slot {wmSelectedSlot()}.</span></div>}>{(mod) => (
+                    <div class="mt-3 rounded-lg border border-white/[0.08] bg-[#141719] p-3">
+                      <div class="mb-2.5 flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-aqua-300">Affixes & Calibration</span>
+                        <div class="flex items-center gap-1.5">
+                          <button type="button" class="quiet-button !min-h-[26px] !px-2 !text-[10px]" onClick={() => setAllCalibration(0)}>0%</button>
+                          <button type="button" class="quiet-button !min-h-[26px] !px-2 !text-[10px]" onClick={() => setAllCalibration(1000)}>100%</button>
+                          <button type="button" class="quiet-button !min-h-[26px] !px-2 !text-[10px]" onClick={() => setAllCalibration(2000)}>All 200%</button>
+                        </div>
+                      </div>
+
+                      <div class="flex flex-col gap-2.5">
+                        <For each={wmDraftAffixes()}>{(affix, idx) => {
+                          const currentOption = () => affix.options.find((o) => o.property === affix.property);
+                          const tiers = () => currentOption()?.tiers ?? [];
+                          const kind = () => currentOption()?.kind ?? affix.kind;
+                          const effectiveVal = () => (affix.value > 0 ? effectiveAffixValue(affix.value, affix.calibrationPermille) : 0);
+                          return (
+                            <Show when={affix.enabled}>
+                              <div class="rounded-lg border border-white/[0.06] bg-[#191d20] p-2.5">
+                                <div class="mb-2 grid grid-cols-[1.35fr_.85fr] gap-2">
+                                  <select
+                                    class="input-field !min-h-[32px] !text-[11px]"
+                                    value={affix.property}
+                                    onChange={(e) => {
+                                      const nextProp = Number(e.currentTarget.value || '0');
+                                      if (!nextProp) {
+                                        updateDraftAffix(idx(), { property: 0, value: 0, calibrationPermille: 0 });
+                                        return;
+                                      }
+                                      const opt = affix.options.find((o) => o.property === nextProp);
+                                      const nextVal = opt?.tiers?.[opt.tiers.length - 1] ?? 0;
+                                      updateDraftAffix(idx(), { property: nextProp, value: nextVal, kind: opt?.kind ?? 1 });
+                                    }}
+                                  >
+                                    <option value="0" selected={affix.property === 0}>— Empty —</option>
+                                    <For each={affix.options}>{(opt) => (
+                                      <option value={opt.property} selected={opt.property === affix.property}>{propertyLabel(opt.property)}</option>
+                                    )}</For>
+                                  </select>
+
+                                  <select
+                                    class="input-field !min-h-[32px] !text-[11px]"
+                                    value={affix.value}
+                                    disabled={affix.property === 0 || tiers().length === 0}
+                                    onChange={(e) => updateDraftAffix(idx(), { value: Number(e.currentTarget.value || '0') })}
+                                  >
+                                    <Show when={affix.property === 0}><option value="0">—</option></Show>
+                                    <For each={tiers()}>{(tierVal) => (
+                                      <option value={tierVal} selected={tierVal === affix.value}>{formatAffixValue(tierVal, affix.property, kind())}</option>
+                                    )}</For>
+                                  </select>
+                                </div>
+
+                                <Show when={affix.property > 0 && affix.value > 0}>
+                                  <div class="flex items-center gap-2 text-[11px]">
+                                    <span class="w-12 shrink-0 font-mono text-[10px] text-ice-300">+{Math.round(affix.calibrationPermille / 10)}%</span>
+                                    <input
+                                      type="range"
+                                      class="h-1.5 flex-1 cursor-pointer accent-[#ff9a55]"
+                                      min="0"
+                                      max="2000"
+                                      step="50"
+                                      value={Math.min(2000, affix.calibrationPermille)}
+                                      onInput={(e) => updateDraftAffix(idx(), { calibrationPermille: Number(e.currentTarget.value || '0') })}
+                                    />
+                                    <span class="min-w-[84px] text-right font-mono text-[11px] font-bold text-aqua-300">
+                                      → {formatAffixValue(effectiveVal(), affix.property, kind())}
+                                    </span>
+                                  </div>
+                                </Show>
+                              </div>
+                            </Show>
+                          );
+                        }}</For>
+                      </div>
+
+                      <Show when={mod().availablePowers.length > 0}>
+                        <div class="mt-3">
+                          <Field label="Set Effect (3-Piece Bonus)">
+                            <select
+                              class="input-field w-full"
+                              value={wmDraftPowerId()}
+                              onChange={(e) => setWmDraftPowerId(Number(e.currentTarget.value || '0'))}
+                            >
+                              <For each={mod().availablePowers}>{(pid) => (
+                                <option value={pid} selected={pid === wmDraftPowerId()}>{powerLabel(pid)}</option>
+                              )}</For>
+                            </select>
+                          </Field>
+                        </div>
+                      </Show>
+
+                      <button type="button" class="primary-button mt-2 w-full" disabled={!connected() || busy() || wmSavingMod()} onClick={() => void saveSelectedMod()}>
+                        {wmSavingMod() ? <LoaderCircle class="animate-spin" size={14}/> : <Zap size={14}/>} Save Attachment
+                      </button>
+                    </div>
+                  )}</Show>
+                </>
+              )}</Show>
             </form>
           </div><Show when={notice()}>{(n) => <div class={`result-banner mt-4 ${n().error ? 'error-banner' : ''}`}><Check size={15}/><span>{n().text}</span></div>}</Show></Show>
 
