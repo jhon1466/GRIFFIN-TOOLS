@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use tauri::State;
 use url::Url;
 
+mod apk_patcher;
 mod manager;
 
 pub(crate) const GM_TOKEN_TARGET: &str = "Griffin.GMTools.AdminToken";
@@ -330,7 +331,12 @@ pub fn run() {
             manager::manager_play,
             manager::manager_log_tail,
             manager::manager_open_folder,
-            manager::manager_saved_token
+            manager::manager_saved_token,
+            apk_patcher::apk_patcher_status,
+            apk_patcher::apk_patcher_pick,
+            apk_patcher::apk_patcher_patch,
+            apk_patcher::apk_patcher_install,
+            apk_patcher::apk_patcher_reveal
         ])
         .build(tauri::generate_context!())
         .expect("error while building Griffin GM Tools")

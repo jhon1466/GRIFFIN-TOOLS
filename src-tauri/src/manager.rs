@@ -90,7 +90,7 @@ struct Release {
     urls: HashMap<String, String>,
 }
 
-fn base_dir() -> PathBuf {
+pub(crate) fn base_dir() -> PathBuf {
     let root = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -114,18 +114,18 @@ fn save_settings(s: &Settings) -> Result<(), String> {
     fs::create_dir_all(base_dir()).map_err(e)?;
     fs::write(p("state.json"), serde_json::to_vec_pretty(s).map_err(e)?).map_err(e)
 }
-fn e<E: std::fmt::Display>(err: E) -> String {
+pub(crate) fn e<E: std::fmt::Display>(err: E) -> String {
     err.to_string()
 }
 
-fn progress(app: &AppHandle, stage: &str, pct: f64, message: impl Into<String>) {
+pub(crate) fn progress(app: &AppHandle, stage: &str, pct: f64, message: impl Into<String>) {
     let _ = app.emit(
         "manager-progress",
         serde_json::json!({ "stage": stage, "pct": pct, "message": message.into() }),
     );
 }
 
-fn hidden(cmd: &mut Command) -> &mut Command {
+pub(crate) fn hidden(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
@@ -177,7 +177,7 @@ async fn latest_release() -> Result<Release, String> {
     Ok(Release { manifest, urls })
 }
 
-async fn download(
+pub(crate) async fn download(
     app: &AppHandle,
     url: &str,
     dest: &Path,
@@ -222,7 +222,7 @@ async fn download(
     fs::rename(&tmp, dest).map_err(e)
 }
 
-fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
+pub(crate) fn unzip(zip_path: &Path, dest: &Path) -> Result<(), String> {
     let f = fs::File::open(zip_path).map_err(e)?;
     let mut z = zip::ZipArchive::new(f).map_err(e)?;
     z.extract(dest).map_err(e)
