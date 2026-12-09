@@ -10,7 +10,7 @@ const text = {
   es: {
     title: 'Parchear APK de Android', hint: 'Parchea el APK oficial de GF2 con LSPatch y AnimeGamesProxy, igual que en el teléfono, sin comandos.',
     step1: '1. APK oficial de GF2', choose: 'Elegir APK', none: 'Ningún APK elegido',
-    step2: '2. Parchear', patch: 'Parchear', patching: 'Parcheando…', firstTime: 'La primera vez descarga Java y LSPatch (~60 MB).',
+    step2: '2. Parchear', patch: 'Parchear', patching: 'Parcheando…', firstTime: 'La primera vez descarga Java, LSPatch y AnimeGamesProxy (~70 MB).',
     step3: '3. Instalar', install: 'Instalar en emulador o teléfono', folder: 'Abrir carpeta',
     installHint: 'Desinstala antes el juego oficial (el parcheado tiene otra firma). Para el teléfono activa la depuración USB, o copia el APK a mano.',
     step4: '4. En el juego', step4Text: 'Toca «Settings», activa el proxy y escribe la dirección del servidor (http://IP:puerto).',
@@ -19,7 +19,7 @@ const text = {
   en: {
     title: 'Patch Android APK', hint: 'Patches the official GF2 APK with LSPatch and AnimeGamesProxy, like on the phone, without commands.',
     step1: '1. Official GF2 APK', choose: 'Choose APK', none: 'No APK chosen',
-    step2: '2. Patch', patch: 'Patch', patching: 'Patching…', firstTime: 'The first time it downloads Java and LSPatch (~60 MB).',
+    step2: '2. Patch', patch: 'Patch', patching: 'Patching…', firstTime: 'The first time it downloads Java, LSPatch and AnimeGamesProxy (~70 MB).',
     step3: '3. Install', install: 'Install on emulator or phone', folder: 'Open folder',
     installHint: 'Uninstall the official game first (the patched one has another signature). For a phone enable USB debugging, or copy the APK by hand.',
     step4: '4. In the game', step4Text: 'Tap «Settings», enable the proxy and type the server address (http://IP:port).',
@@ -28,7 +28,7 @@ const text = {
   zh: {
     title: '修补安卓 APK', hint: '用 LSPatch 和 AnimeGamesProxy 修补官方 GF2 APK，与手机上相同，无需命令。',
     step1: '1. 官方 GF2 APK', choose: '选择 APK', none: '未选择 APK',
-    step2: '2. 修补', patch: '修补', patching: '修补中…', firstTime: '首次使用会下载 Java 和 LSPatch（约 60 MB）。',
+    step2: '2. 修补', patch: '修补', patching: '修补中…', firstTime: '首次使用会下载 Java、LSPatch 和 AnimeGamesProxy（约 70 MB）。',
     step3: '3. 安装', install: '安装到模拟器或手机', folder: '打开目录',
     installHint: '请先卸载官方游戏（修补版签名不同）。手机需开启 USB 调试，或手动复制 APK。',
     step4: '4. 游戏内', step4Text: '点 «Settings»，开启代理并填写服务器地址（http://IP:端口）。',
@@ -37,7 +37,7 @@ const text = {
   ja: {
     title: 'Android APK をパッチ', hint: '公式 GF2 APK を LSPatch と AnimeGamesProxy でパッチします（スマホと同じ、コマンド不要）。',
     step1: '1. 公式 GF2 APK', choose: 'APK を選択', none: 'APK が未選択です',
-    step2: '2. パッチ', patch: 'パッチ', patching: 'パッチ中…', firstTime: '初回は Java と LSPatch（約 60 MB）をダウンロードします。',
+    step2: '2. パッチ', patch: 'パッチ', patching: 'パッチ中…', firstTime: '初回は Java、LSPatch、AnimeGamesProxy（約 70 MB）をダウンロードします。',
     step3: '3. インストール', install: 'エミュレーター／スマホにインストール', folder: 'フォルダを開く',
     installHint: '先に公式ゲームをアンインストールしてください（署名が異なります）。スマホは USB デバッグを有効にするか、APK を手動でコピーしてください。',
     step4: '4. ゲーム内', step4Text: '«Settings» をタップし、プロキシを有効にしてサーバーアドレス（http://IP:ポート）を入力します。',

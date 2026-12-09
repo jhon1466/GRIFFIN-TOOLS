@@ -1,7 +1,7 @@
 //! "Patch APK" tab: patches the official GF2 Android APK with LSPatch (integrated mode) and the AnimeGamesProxy module, the same as
 //! patching on the phone with the LSPatch app, then optionally installs it with adb. The server address is set once in the game
-//! (proxy Settings), so no address is written here. Java (Temurin JRE 21), LSPatch and adb are downloaded from their official sources
-//! the first time into %LOCALAPPDATA%\GriffinServer\apk-patcher; the module ships inside this exe.
+//! (proxy Settings), so no address is written here. Java (Temurin JRE 21), LSPatch, adb and the module are downloaded from their
+//! official sources the first time into %LOCALAPPDATA%\GriffinServer\apk-patcher.
 
 use crate::manager::{base_dir, download, e, hidden, progress, unzip};
 use serde::Serialize;
@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter};
 
-const MODULE: &[u8] = include_bytes!("../resources/animegamesproxy.apk");
+/// AnimeGamesProxy (Xuoos) has no license, so it is not redistributed: it is downloaded from the author's release.
+const MODULE_URL: &str = "https://github.com/Xuoos/AnimeGamesProxy/releases/download/4.6/AnimeGamesProxy-release_4.6.apk";
+const MODULE_SHA256: &str = "7d275ba78ecbf1e0a3eac924407ae948e70e9bce93ea2d0df4a3719e4549d040";
 const JRE_URL: &str = "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse";
 const LSPATCH_URL: &str = "https://github.com/JingMatrix/LSPatch/releases/download/canary-492/lspatch-v1.2-492-release.jar";
 const LSPATCH_SHA256: &str = "576e6ef5a9023b0ab585ef1427a10fd12c15dbb89e1483a6234e821d9163cb41";
@@ -63,7 +65,7 @@ pub struct PatcherStatus {
 
 #[tauri::command]
 pub fn apk_patcher_status() -> PatcherStatus {
-    PatcherStatus { ready: java().is_some() && lspatch().exists(), adb: adb().is_some() }
+    PatcherStatus { ready: java().is_some() && lspatch().exists() && module().exists(), adb: adb().is_some() }
 }
 
 async fn fetch_zip(app: &AppHandle, url: &str, folder: &str, label: &str) -> Result<(), String> {
@@ -79,8 +81,9 @@ async fn fetch_zip(app: &AppHandle, url: &str, folder: &str, label: &str) -> Res
 
 async fn ensure_tools(app: &AppHandle, with_adb: bool) -> Result<(), String> {
     fs::create_dir_all(dir()).map_err(e)?;
-    if fs::metadata(module()).map(|m| m.len() as usize) .ok() != Some(MODULE.len()) {
-        fs::write(module(), MODULE).map_err(e)?;
+    if !module().exists() {
+        log(app, "Descargando AnimeGamesProxy (Xuoos)…");
+        download(app, MODULE_URL, &module(), Some(MODULE_SHA256), "AnimeGamesProxy").await?;
     }
     if java().is_none() {
         log(app, "Descargando Java (Eclipse Temurin 21, ~50 MB)…");
