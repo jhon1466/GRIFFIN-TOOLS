@@ -855,7 +855,17 @@ pub fn manager_play() -> Result<(), String> {
 
 #[tauri::command]
 pub fn manager_log_tail(lines: Option<usize>) -> String {
-    let text = fs::read_to_string(p("logs").join("server.log")).unwrap_or_default();
+    // read only the end (the log grows to megabytes) and tolerate non-UTF-8 bytes: the server writes accented
+    // console text in the system code page, and a strict read failed and left the panel empty
+    use std::io::{Read, Seek, SeekFrom};
+    let mut text = String::new();
+    if let Ok(mut f) = fs::File::open(p("logs").join("server.log")) {
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let _ = f.seek(SeekFrom::Start(len.saturating_sub(256 * 1024)));
+        let mut buf = Vec::new();
+        let _ = f.read_to_end(&mut buf);
+        text = String::from_utf8_lossy(&buf).into_owned();
+    }
     let n = lines.unwrap_or(200);
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(n)..].join("\n")
