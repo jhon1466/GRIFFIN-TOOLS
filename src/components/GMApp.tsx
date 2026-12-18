@@ -101,7 +101,7 @@ export default function GMApp() {
     return text;
   };
   const [tab, setTab] = createSignal<Tab>('server');
-  const [address, setAddress] = createSignal(localStorage.getItem('gm.address') ?? 'https://127.0.0.1');
+  const [address, setAddress] = createSignal((typeof localStorage !== 'undefined' && localStorage.getItem('gm.address')) || 'https://127.0.0.1');
   const [token, setToken] = createSignal('');
   const [connected, setConnected] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -193,7 +193,7 @@ export default function GMApp() {
 
   // a remote Griffin (the Pixel behind the VPS) is trusted by the SHA-256 of its certificate, saved per address the first time (pinning)
   const isLocalAddress = (url: string) => /^https:\/\/(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?\/?$/i.test(url.trim());
-  const pins = (): Record<string, string> => JSON.parse(localStorage.getItem('gm.pins') ?? '{}');
+  const pins = (): Record<string, string> => (typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('gm.pins') ?? '{}'));
   const pinOf = (url: string) => pins()[url.trim().replace(/\/$/, '')];
 
   async function request<T = unknown>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
