@@ -271,7 +271,7 @@ export default function GMApp() {
       setConnected(true);
       setLastAction(t('connectionVerified'));
       try {
-        await invoke('save_gm_token', { token: token().trim() });
+        await invoke('save_gm_token', { token: token().trim(), address: address().trim() });
         notify(t('connectedMessage'));
       } catch {
         notify(t('tokenSaveFailed'), true);
@@ -712,7 +712,10 @@ export default function GMApp() {
   }
 
   onMount(() => {
-    void invoke<string | null>('load_saved_gm_token').then((saved) => {
+    // the last server (local or the Pixel) and its own token; read here, after the page is in the window (the prerender has no storage)
+    const savedAddress = localStorage.getItem('gm.address');
+    if (savedAddress) setAddress(savedAddress);
+    void invoke<string | null>('load_saved_gm_token', { address: address().trim() }).then((saved) => {
       if (saved) setToken(saved);
     }).catch(() => undefined);
     const savedLanguage = localStorage.getItem('griffin-gm-language');
@@ -749,7 +752,7 @@ export default function GMApp() {
         <div class="content-scroll flex-1 overflow-y-auto px-8 py-7">
           <Show when={!connected()}><section class="connect-card relative mx-auto mb-7 max-w-[1040px] overflow-hidden rounded-2xl border border-aqua-300/15 bg-ink-900 p-6 shadow-[0_25px_100px_#0004]"><div class="connect-glow pointer-events-none absolute -right-10 -top-24 size-80 rounded-full bg-aqua-400/[0.09] blur-3xl"></div><div class="relative flex items-start justify-between gap-8"><div class="max-w-lg"><div class="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.2em] text-aqua-300"><ShieldCheck size={14}/>{t('adminAccess')}</div><h2 class="m-0 text-xl font-bold">{t('connectTitle')}</h2><p class="mb-0 mt-2 text-sm leading-relaxed text-ice-500">{t('connectDescription')}</p></div><form class="grid w-[540px] grid-cols-[1fr_1.3fr_auto] items-end gap-2" onSubmit={(e) => { e.preventDefault(); void connect(); }}><label class="text-[10px] font-bold uppercase tracking-wider text-ice-500">{t('serverAddress')}<input class="input-field mt-1.5 w-full" value={address()} onInput={(e) => setAddress(e.currentTarget.value)} /></label><label class="text-[10px] font-bold uppercase tracking-wider text-ice-500">{t('token')}<input class="input-field mt-1.5 w-full" type="password" autocomplete="off" value={token()} onInput={(e) => setToken(e.currentTarget.value)} placeholder={t('tokenPlaceholder')} /></label><button class="primary-button h-[40px]" disabled={busy()}>{busy() ? <LoaderCircle class="animate-spin" size={16}/> : <ArrowRight size={16}/>} {busy() ? t('connecting') : t('connect')}</button></form></div></section></Show>
 
-          <Show when={tab() === 'server'}><ServerPanel language={language()} notify={notify} onStarted={() => { void invoke<string | null>('manager_saved_token').then((saved) => { if (saved) { setToken(saved); void connect(); } }).catch(() => undefined); }}/></Show>
+          <Show when={tab() === 'server'}><ServerPanel language={language()} notify={notify} onStarted={() => { void invoke<string | null>('manager_saved_token').then((saved) => { if (saved) { setAddress('https://127.0.0.1'); setToken(saved); void connect(); } }).catch(() => undefined); }}/></Show>
           <Show when={tab() === 'apk'}><ApkPatcherPanel language={language()} notify={notify}/></Show>
           <Show when={tab() === 'overview'}><div class="mb-6 flex items-end justify-between"><div><h2 class="section-title">{t('serverState')}</h2><p class="section-subtitle">{t('serverStateHint')}</p></div><button class="quiet-button" disabled={!connected() || busy()} onClick={() => void refreshStatus()}><RefreshCw size={14}/> {t('refresh')}</button></div><div class="mb-6 grid grid-cols-4 gap-4"><StatCard icon={Gauge} label={t('uptime')} value={status() ? `${Math.floor(status()!.uptimeSeconds / 3600)}h ${Math.floor(status()!.uptimeSeconds % 3600 / 60)}m` : '—'} hint={t('process')} tone="aqua"/><StatCard icon={Database} label={t('database')} value={status()?.database ?? '—'} hint={t('postgres')} tone="blue"/><StatCard icon={Users} label={t('playersOnline')} value={status()?.online?.toString() ?? '—'} hint={t('sessions')} tone="amber"/><StatCard icon={ShieldCheck} label={t('accounts')} value={status()?.accounts?.toLocaleString() ?? '—'} hint={t('registered')} tone="violet"/></div><div class="grid grid-cols-[1.35fr_.85fr] gap-4"><section class="surface-card min-h-[310px] p-5"><div class="mb-4 flex items-center justify-between"><div><h3 class="card-title">{t('recentActivity')}</h3><p class="card-caption">{t('sessionLog')}</p></div><span class="tiny-chip"><Activity size={12}/> LIVE</span></div><div class="flex items-start gap-3 border-t border-white/[0.06] py-4"><div class="activity-icon"><ShieldCheck size={15}/></div><div class="min-w-0"><div class="text-[13px] font-semibold">{lastAction() || t('waitingServer')}</div><div class="mt-1 text-[11px] text-ice-500">{t('auditSaved')}</div></div><span class="ml-auto whitespace-nowrap text-[10px] text-ice-500">{t('now')}</span></div><div class="empty-log mt-5"><Activity size={18}/><span>{t('newOps')}</span></div></section><section class="surface-card p-5"><div class="mb-4"><h3 class="card-title">{t('shortcuts')}</h3><p class="card-caption">{t('adminTools')}</p></div><QuickRow icon={Users} title={t('findAccount')} subtitle={t('accountState')} onClick={() => setTab('accounts')}/><QuickRow icon={Gift} title={t('manageInventory')} subtitle={t('inventoryTools')} onClick={() => setTab('operations')} amber/><QuickRow icon={Command} title={t('controlledConsole')} subtitle={t('allowedCommands')} onClick={() => setTab('commands')} violet/><div class="mt-4 rounded-lg border border-white/[0.06] bg-black/10 p-3 text-[11px] leading-relaxed text-ice-500"><CircleHelp size={14} class="mr-2 inline text-aqua-300"/>{t('compatibleData')}</div></section></div></Show>
 

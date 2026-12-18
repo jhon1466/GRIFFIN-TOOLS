@@ -11,17 +11,26 @@ mod manager;
 
 pub(crate) const GM_TOKEN_TARGET: &str = "Griffin.GMTools.AdminToken";
 
-#[tauri::command]
-fn save_gm_token(token: String) -> Result<(), String> {
-    if token.trim().len() < 24 {
-        return Err("El token GM debe tener al menos 24 caracteres.".to_string());
+/// Where a token is kept: the local server's token (also given to the local Griffin at start) under the base name, the token of a remote
+/// server under the base name + "@" + its address, so connecting to the Pixel never replaces the local server's token.
+fn token_target(address: Option<&str>) -> String {
+    match address.map(str::trim).map(|a| a.trim_end_matches('/')).filter(|a| !a.is_empty()) {
+        Some(a) if Url::parse(a).map(|u| !is_loopback_ip(&u) && u.host_str() != Some("localhost")).unwrap_or(false) => format!("{GM_TOKEN_TARGET}@{a}"),
+        _ => GM_TOKEN_TARGET.to_string(),
     }
-    credential_store::write(GM_TOKEN_TARGET, token.as_bytes())
 }
 
 #[tauri::command]
-fn load_saved_gm_token() -> Result<Option<String>, String> {
-    credential_store::read(GM_TOKEN_TARGET)?
+fn save_gm_token(token: String, address: Option<String>) -> Result<(), String> {
+    if token.trim().len() < 24 {
+        return Err("El token GM debe tener al menos 24 caracteres.".to_string());
+    }
+    credential_store::write(&token_target(address.as_deref()), token.as_bytes())
+}
+
+#[tauri::command]
+fn load_saved_gm_token(address: Option<String>) -> Result<Option<String>, String> {
+    credential_store::read(&token_target(address.as_deref()))?
         .map(|bytes| {
             String::from_utf8(bytes)
                 .map_err(|_| "La credencial guardada no contiene texto válido.".to_string())
