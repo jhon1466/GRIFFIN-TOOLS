@@ -101,14 +101,33 @@ fn p(rel: &str) -> PathBuf {
 }
 
 fn load_settings() -> Settings {
-    fs::read_to_string(p("state.json"))
+    let mut s: Settings = fs::read_to_string(p("state.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| Settings {
             auto_update: true,
             public_host: loopback(),
             ..Default::default()
-        })
+        });
+    s.public_host = clean_host(&s.public_host);
+    s
+}
+
+/// The game server host is a bare IP or name: the game connects to "<host>:7001".
+/// "https://127.0.0.1" (pasted from the GM address field) made the game hang on 请求服务器.
+fn clean_host(raw: &str) -> String {
+    let mut h = raw.trim();
+    if let Some(i) = h.find("://") {
+        h = &h[i + 3..];
+    }
+    let h = h.split(['/', '?', '#']).next().unwrap_or("");
+    let h = if h.starts_with('[') {
+        h
+    } else {
+        h.rsplit_once(':').map(|(a, b)| if b.chars().all(|c| c.is_ascii_digit()) { a } else { h }).unwrap_or(h)
+    };
+    let h = h.trim();
+    if h.is_empty() { loopback() } else { h.to_string() }
 }
 fn save_settings(s: &Settings) -> Result<(), String> {
     fs::create_dir_all(base_dir()).map_err(e)?;
@@ -819,8 +838,7 @@ pub fn manager_stop(m: State<'_, Manager>) {
 pub fn manager_set_settings(auto_update: bool, public_host: String) -> Result<(), String> {
     let mut s = load_settings();
     s.auto_update = auto_update;
-    let host = public_host.trim();
-    s.public_host = if host.is_empty() { loopback() } else { host.to_string() };
+    s.public_host = clean_host(&public_host);
     save_settings(&s)
 }
 
@@ -910,4 +928,17 @@ pub fn manager_saved_token() -> Result<Option<String>, String> {
     crate::credential_store::read(crate::GM_TOKEN_TARGET)?
         .map(|b| String::from_utf8(b).map_err(e))
         .transpose()
+}
+
+#[cfg(test)]
+mod clean_host_tests {
+    use super::clean_host;
+    #[test]
+    fn strips_scheme_port_and_path() {
+        assert_eq!(clean_host("https://127.0.0.1"), "127.0.0.1");
+        assert_eq!(clean_host(" http://1.2.3.4:8085/x "), "1.2.3.4");
+        assert_eq!(clean_host("192.168.1.5"), "192.168.1.5");
+        assert_eq!(clean_host("example.com:443"), "example.com");
+        assert_eq!(clean_host(""), super::loopback());
+    }
 }
