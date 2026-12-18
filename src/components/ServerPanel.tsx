@@ -62,6 +62,11 @@ export default function ServerPanel(props: { language: Language; onStarted: () =
   const [working, setWorking] = createSignal(false);
   const [log, setLog] = createSignal('');
   const [host, setHost] = createSignal('127.0.0.1');
+  /** The remote Griffin the GM Tools last connected to (the Pixel behind the VPS): with the local server off, "Play" plays there. */
+  const remoteServer = (): string | null => {
+    const saved = typeof localStorage === 'undefined' ? null : localStorage.getItem('gm.address');
+    return saved && !/^https:\/\/(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?\/?$/i.test(saved.trim()) ? saved.trim() : null;
+  };
   const [gameDir, setGameDir] = createSignal('');
   let timer: number | undefined;
   let unlisten: (() => void) | undefined;
@@ -170,7 +175,7 @@ export default function ServerPanel(props: { language: Language; onStarted: () =
             <input class="input-field flex-1" placeholder="C:\Program Files\GF2Exilium\GF2 Game" value={gameDir()} onInput={(e) => setGameDir(e.currentTarget.value)}/>
             <button class="secondary-button" disabled={working()} onClick={() => void run(() => invoke('manager_set_game_dir', { gameDir: gameDir() }), t('patched'))}><ArrowDownToLine size={14}/> {t('patch')}</button>
           </div>
-          <button class="primary-button mt-4" disabled={!status()?.patcherInGame || !status()?.serverRunning} onClick={() => void run(() => invoke('manager_play'))}><Play size={14}/> {t('play')}</button>
+          <button class="primary-button mt-4" disabled={!status()?.patcherInGame || (!status()?.serverRunning && !remoteServer())} onClick={() => void run(() => invoke('manager_play', { remote: status()?.serverRunning ? null : remoteServer() }))}><Play size={14}/> {status()?.serverRunning || !remoteServer() ? t('play') : `${t('play')} · ${remoteServer()!.replace(/^https:\/\//, '')}`}</button>
         </section>
       </div>
 

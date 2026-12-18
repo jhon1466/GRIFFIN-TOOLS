@@ -802,6 +802,8 @@ pub async fn manager_update(app: AppHandle, m: State<'_, Manager>) -> Result<Str
 
 #[tauri::command]
 pub async fn manager_start(app: AppHandle, m: State<'_, Manager>) -> Result<(), String> {
+    // the local server needs port 443: drop the forward to a remote server that "Play" may have left
+    let _ = set_remote_forward(None);
     if !p("server").join("current").join("Griffin.exe").exists() {
         update_all(&app, &m).await?;
     }
@@ -837,13 +839,40 @@ pub fn manager_set_game_dir(game_dir: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The patched game always talks to https://127.0.0.1 (port 443). To play on a remote Griffin (the Pixel behind the VPS) port 443 of this
+/// PC is forwarded there with a Windows port proxy; starting the local server removes it again so both never fight for the port.
+fn set_remote_forward(target: Option<(String, u16)>) -> Result<(), String> {
+    let _ = hidden(Command::new("netsh").args(["interface", "portproxy", "delete", "v4tov4", "listenaddress=127.0.0.1", "listenport=443"])).output();
+    if let Some((host, port)) = target {
+        let out = hidden(Command::new("netsh").args([
+            "interface", "portproxy", "add", "v4tov4", "listenaddress=127.0.0.1", "listenport=443",
+            &format!("connectaddress={host}"), &format!("connectport={port}"),
+        ]))
+        .output()
+        .map_err(|x| format!("No se pudo redirigir el puerto 443: {x}"))?;
+        if !out.status.success() {
+            return Err(format!("No se pudo redirigir el puerto 443 al servidor remoto: {}", String::from_utf8_lossy(&out.stdout).trim()));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
-pub fn manager_play() -> Result<(), String> {
+pub fn manager_play(remote: Option<String>) -> Result<(), String> {
     let s = load_settings();
     let dir = s.game_dir.ok_or("Primero elige la carpeta del juego.")?;
     let launcher = Path::new(&dir).join("griffin_launcher.exe");
     if !launcher.exists() {
         return Err("El parche no está en la carpeta del juego. Pulsa «Instalar parche».".into());
+    }
+    match remote.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+        Some(url) => {
+            let parsed = reqwest::Url::parse(url).map_err(|_| "La dirección del servidor remoto no es válida.".to_string())?;
+            let host = parsed.host_str().ok_or("La dirección del servidor remoto no tiene host.")?.to_string();
+            let port = parsed.port().unwrap_or(443);
+            set_remote_forward(Some((host, port)))?;
+        }
+        None => set_remote_forward(None)?,
     }
     // GM Tools is elevated, so the launcher inherits administrator rights.
     Command::new(&launcher)
