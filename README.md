@@ -1,5 +1,12 @@
 # Griffin GM Tools
 
+> [!IMPORTANT]
+> **Este repositorio ya no se actualiza (18/12/2026).** Griffin GM Tools ahora vive dentro del repositorio principal, en la carpeta [`griffin tools`](https://github.com/jhon1466/GRIFFIN/tree/main/griffin%20tools), y se publica junto al servidor en sus [releases](https://github.com/jhon1466/GRIFFIN/releases/latest). Descarga desde ahí el `Griffin-GM-Tools.exe` nuevo: las copias antiguas (1.2.x) no se actualizan solas a la nueva ubicación.
+>
+> **This repository is no longer updated (2026-12-18).** Griffin GM Tools now lives in the main repository, folder [`griffin tools`](https://github.com/jhon1466/GRIFFIN/tree/main/griffin%20tools), and ships with the server in its [releases](https://github.com/jhon1466/GRIFFIN/releases/latest). Download the new `Griffin-GM-Tools.exe` there: old copies (1.2.x) do not update themselves to the new location.
+>
+> **本仓库已停止更新（2026-12-18）。** Griffin GM Tools 已并入主仓库的 [`griffin tools`](https://github.com/jhon1466/GRIFFIN/tree/main/griffin%20tools) 文件夹，随服务器在其 [Release](https://github.com/jhon1466/GRIFFIN/releases/latest) 中发布。请从那里下载新的 `Griffin-GM-Tools.exe`：旧版本（1.2.x）不会自动更新到新位置。
+
 Aplicación de escritorio (Windows) para administrar tu servidor privado [GRIFFIN](https://github.com/jhon1466/GRIFFIN) de **Girls' Frontline 2: Exilium**: buscar cuentas, entregar objetos, personajes, armas y skins, poner cantidades a cero y ejecutar comandos del servidor.
 
 > Proyecto sin ánimo de lucro, hecho con fines educativos. No está afiliado a SunBorn. Las imágenes del catálogo proceden de wikis públicas de la comunidad (ver [Créditos](#créditos)).
