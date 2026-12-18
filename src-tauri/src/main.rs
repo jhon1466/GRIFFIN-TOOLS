@@ -168,25 +168,23 @@ async fn gm_request(
     path: String,
     token: String,
     body: Option<Value>,
+    pin: Option<String>,
 ) -> Result<Value, String> {
     if token.trim().len() < 24 {
         return Err("El token GM debe tener al menos 24 caracteres.".to_string());
     }
 
-    let base =
-        Url::parse(&base_url).map_err(|_| "La dirección del servidor no es válida.".to_string())?;
-    if base.scheme() != "https"
-        || base.username() != ""
-        || base.password().is_some()
-        || base.query().is_some()
-        || base.fragment().is_some()
-        || !base.path().trim_matches('/').is_empty()
-        || !is_loopback_ip(&base)
-    {
-        return Err(
-            "Solo se permite HTTPS a una dirección IP loopback (127.0.0.1 o ::1).".to_string(),
-        );
-    }
+    let base = parse_base(&base_url)?;
+    let remote = !is_loopback_ip(&base);
+    // a remote server (the Pixel behind the VPS) is reached only with the certificate the user trusted: the token is never sent elsewhere
+    let pinned = if remote {
+        let pin = pin
+            .filter(|p| p.len() == 64)
+            .ok_or_else(|| "Confía primero en el certificado de este servidor (huella).".to_string())?;
+        Some(pinning::client(Some(pin))?.0)
+    } else {
+        None
+    };
 
     let method = match method.as_str() {
         "GET" => Method::GET,
@@ -202,11 +200,11 @@ async fn gm_request(
         .join(&format!("api/gm/{path}"))
         .map_err(|_| "La ruta GM no es válida.".to_string())?;
     if endpoint.origin() != base.origin() {
-        return Err("La ruta solicitada sale del servidor local.".to_string());
+        return Err("La ruta solicitada sale del servidor.".to_string());
     }
 
-    let mut request = state
-        .0
+    let client = pinned.as_ref().unwrap_or(&state.0);
+    let mut request = client
         .request(method, endpoint)
         .header("X-GM-Token", token)
         .header("Accept", "application/json");
@@ -239,6 +237,95 @@ async fn gm_request(
         ));
     }
     Ok(value)
+}
+
+fn parse_base(base_url: &str) -> Result<Url, String> {
+    let base =
+        Url::parse(base_url).map_err(|_| "La dirección del servidor no es válida.".to_string())?;
+    if base.scheme() != "https"
+        || base.username() != ""
+        || base.password().is_some()
+        || base.query().is_some()
+        || base.fragment().is_some()
+        || !base.path().trim_matches('/').is_empty()
+        || base.host_str().is_none()
+    {
+        return Err("Solo se permite HTTPS a la dirección de un servidor Griffin (https://host:puerto).".to_string());
+    }
+    Ok(base)
+}
+
+/// The SHA-256 of the certificate a remote Griffin presents, to show it to the user before trusting it. No token is sent.
+#[tauri::command]
+async fn gm_server_fingerprint(base_url: String) -> Result<String, String> {
+    let base = parse_base(&base_url)?;
+    let (client, seen) = pinning::client(None)?;
+    let endpoint = base.join("api/gm/status").map_err(|_| "La dirección no es válida.".to_string())?;
+    let _ = client.get(endpoint).send().await;
+    let fingerprint = seen.lock().map_err(|_| "error interno".to_string())?.clone();
+    fingerprint.ok_or_else(|| "No se pudo leer el certificado del servidor (¿dirección o puerto incorrectos?).".to_string())
+}
+
+/// Certificate pinning for a remote Griffin: its certificate is self-signed, so instead of a CA the client accepts exactly the certificate
+/// whose SHA-256 the user trusted (trust on first use). With no pin it accepts any certificate and only records its fingerprint.
+mod pinning {
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::crypto::{ring, CryptoProvider};
+    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+    use rustls::{DigitallySignedStruct, Error, SignatureScheme};
+    use sha2::{Digest, Sha256};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug)]
+    struct Pin {
+        pin: Option<String>,
+        seen: Arc<Mutex<Option<String>>>,
+        provider: Arc<CryptoProvider>,
+    }
+
+    impl ServerCertVerifier for Pin {
+        fn verify_server_cert(&self, end_entity: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime)
+            -> Result<ServerCertVerified, Error> {
+            let hex: String = Sha256::digest(end_entity.as_ref()).iter().map(|b| format!("{b:02X}")).collect();
+            if let Ok(mut seen) = self.seen.lock() {
+                *seen = Some(hex.clone());
+            }
+            match &self.pin {
+                Some(pin) if !pin.eq_ignore_ascii_case(&hex) => Err(Error::General("el certificado del servidor no coincide con el de confianza".into())),
+                _ => Ok(ServerCertVerified::assertion()),
+            }
+        }
+
+        fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
+            rustls::crypto::verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        }
+
+        fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
+            rustls::crypto::verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        }
+
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            self.provider.signature_verification_algorithms.supported_schemes()
+        }
+    }
+
+    pub fn client(pin: Option<String>) -> Result<(reqwest::Client, Arc<Mutex<Option<String>>>), String> {
+        let provider = Arc::new(ring::default_provider());
+        let seen = Arc::new(Mutex::new(None));
+        let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(|e| e.to_string())?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Pin { pin, seen: seen.clone(), provider }))
+            .with_no_client_auth();
+        let client = reqwest::Client::builder()
+            .use_preconfigured_tls(config)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok((client, seen))
+    }
 }
 
 fn is_loopback_ip(url: &Url) -> bool {
@@ -320,6 +407,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             gm_request,
+            gm_server_fingerprint,
             save_gm_token,
             load_saved_gm_token,
             manager::manager_status,

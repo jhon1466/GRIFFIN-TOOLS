@@ -101,7 +101,7 @@ export default function GMApp() {
     return text;
   };
   const [tab, setTab] = createSignal<Tab>('server');
-  const [address, setAddress] = createSignal('https://127.0.0.1');
+  const [address, setAddress] = createSignal(localStorage.getItem('gm.address') ?? 'https://127.0.0.1');
   const [token, setToken] = createSignal('');
   const [connected, setConnected] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -191,8 +191,24 @@ export default function GMApp() {
   const selectedCharacter = createMemo(() => localCatalog().characters.find((entry) => entry.id === Number(gunId())));
   const selectedWeapon = createMemo(() => localCatalog().weapons.find((entry) => entry.id === Number(weaponId())));
 
+  // a remote Griffin (the Pixel behind the VPS) is trusted by the SHA-256 of its certificate, saved per address the first time (pinning)
+  const isLocalAddress = (url: string) => /^https:\/\/(127\.0\.0\.1|\[::1\]|localhost)(:\d+)?\/?$/i.test(url.trim());
+  const pins = (): Record<string, string> => JSON.parse(localStorage.getItem('gm.pins') ?? '{}');
+  const pinOf = (url: string) => pins()[url.trim().replace(/\/$/, '')];
+
   async function request<T = unknown>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
-    return await invoke<T>('gm_request', { baseUrl: address().trim(), method, path, token: token(), body: body ?? null });
+    return await invoke<T>('gm_request', { baseUrl: address().trim(), method, path, token: token(), body: body ?? null, pin: pinOf(address()) ?? null });
+  }
+
+  /** The first connection to a remote server shows its certificate's fingerprint; only once the user accepts it is the token ever sent. */
+  async function trustRemote(): Promise<boolean> {
+    const url = address().trim().replace(/\/$/, '');
+    if (isLocalAddress(url) || pinOf(url)) return true;
+    const fingerprint = await invoke<string>('gm_server_fingerprint', { baseUrl: url });
+    const pretty = fingerprint.match(/.{1,2}/g)?.join(':') ?? fingerprint;
+    if (!window.confirm(`${t('trustCertificate')}\n\n${url}\n\nSHA-256:\n${pretty}`)) return false;
+    localStorage.setItem('gm.pins', JSON.stringify({ ...pins(), [url]: fingerprint }));
+    return true;
   }
 
   function notify(text: string, error = false) {
@@ -244,6 +260,8 @@ export default function GMApp() {
     setToken(token().trim());
     setBusy(true);
     try {
+      if (!(await trustRemote())) { setBusy(false); return; }
+      localStorage.setItem('gm.address', address().trim());
       const [nextStatus, commandList] = await Promise.all([
         request<ServerStatus>('GET', 'status'),
         request<GameCommand[]>('GET', 'commands'),
